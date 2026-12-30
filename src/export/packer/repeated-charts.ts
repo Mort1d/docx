@@ -11,10 +11,12 @@ import type { ZipFileData } from "@util/zip";
 import { copyChartsIn } from "../../patcher/chart-copies";
 import { toJson } from "../../patcher/util";
 
-const CHART_REFERENCE = /<c:chart [^>]*r:id="([^"]+)"/g;
+// The chart of a drawing, whose XML can be formatted over several lines
+const DRAWN_CHART = /<a:graphicData [^>]*>\s*<c:chart [^>]*r:id="([^"]+)"/g;
 
-// Charts and their workbooks are XML and bytes, unlike pictures, which can be an ArrayBuffer
-const isOfChart = (file: [string, ZipFileData]): file is [string, string | Uint8Array] => /^word\/(charts|embeddings)\//.test(file[0]);
+// A chart and the parts it refers to are XML or bytes. Pictures, which copies of a chart share, can be an ArrayBuffer
+const isXmlOrBytes = (file: [string, ZipFileData]): file is [string, string | Uint8Array] =>
+    typeof file[1] === "string" || file[1] instanceof Uint8Array;
 
 /**
  * Gives each place that a document has a chart in, after the first, a copy of the chart's part and workbook, as
@@ -31,12 +33,11 @@ export const copyRepeatedCharts = (
     files: ReadonlyMap<string, ZipFileData>,
     contentTypes: File["ContentTypes"],
 ): ReadonlyMap<string, ZipFileData> => {
-    const addedParts = new Map([...files].filter(isOfChart));
-    const referencesIn = (data: ZipFileData): readonly string[] =>
-        typeof data === "string" ? [...data.matchAll(CHART_REFERENCE)].map(([, id]) => id) : [];
-    const withCharts = addedParts.size > 0 ? [...files].filter(([, data]) => referencesIn(data).length > 0) : [];
+    const chartIdsIn = (data: ZipFileData): readonly string[] =>
+        typeof data === "string" ? [...data.matchAll(DRAWN_CHART)].map(([, id]) => id) : [];
+    const withCharts = [...files].filter(([, data]) => chartIdsIn(data).length > 0);
     // A chart has the same relationship id in every part it is in
-    const ids = withCharts.flatMap(([, data]) => referencesIn(data));
+    const ids = withCharts.flatMap(([, data]) => chartIdsIn(data));
     if (new Set(ids).size === ids.length) {
         return files;
     }
@@ -59,7 +60,7 @@ export const copyRepeatedCharts = (
         parts.set(path, toJson(String(files.get(path))));
     }
     const before = new Map([...parts].map(([path, part]) => [path, stringifyElement(part)]));
-    copyCharts(addedParts);
+    copyCharts(new Map([...files].filter(isXmlOrBytes)));
 
     const changed = [...parts]
         .map(([path, part]) => [path, stringifyElement(part)] as const)

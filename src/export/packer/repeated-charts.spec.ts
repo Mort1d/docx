@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import { File } from "@file/file";
 import { FootnoteReferenceRun } from "@file/footnotes";
 import { Header } from "@file/header";
-import { Paragraph, TextRun } from "@file/paragraph";
+import { PackagePart } from "@file/package-part/package-part";
+import { Paragraph, Run, TextRun } from "@file/paragraph";
+import { BuilderElement } from "@file/xml-components";
 
 import { ChartRun } from "../../charts";
+import { PartReference } from "../../charts/chart-reference";
 import { textOf, unzip } from "../../tests/zip";
 import { Compiler } from "./next-compiler";
 import { Packer } from "./packer";
@@ -77,6 +80,49 @@ describe("copyRepeatedCharts", () => {
         expect(new Set(charts.map(([, , workbook]) => workbook)).size).to.equal(3);
         expect([...(await pack(file)).keys()]).to.deep.equal([...files.keys()]);
         expect(textOf(await pack(file), "word/_rels/header1.xml.rels")).to.equal(textOf(files, "word/_rels/header1.xml.rels"));
+    });
+
+    it("should copy a chart that isn't a ChartRun's, with the parts it refers to, from any folder", async () => {
+        const part = (folder: string, name: string, content: BuilderElement): PackagePart =>
+            new PackagePart({
+                folder,
+                name,
+                extension: "xml",
+                contentType: `application/${name}+xml`,
+                relationshipType: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",
+                content,
+            });
+        const shapes = part("drawings", "drawing", new BuilderElement({ name: "c:userShapes" }));
+        const own = part(
+            "graphs",
+            "graph",
+            new BuilderElement({ name: "c:chartSpace", children: [new PartReference("c:userShapes", shapes)] }),
+        );
+        class OwnChartRun extends Run {
+            public constructor() {
+                super({});
+                this.root.push(
+                    new BuilderElement<{ readonly uri: string }>({
+                        name: "a:graphicData",
+                        attributes: { uri: { key: "uri", value: "chart" } },
+                        children: [new PartReference("c:chart", own)],
+                    }),
+                );
+            }
+        }
+        const files = await pack(
+            new File({ sections: [{ children: [new Paragraph({ children: [new OwnChartRun(), new OwnChartRun()] })] }] }),
+        );
+
+        expect([...files.keys()].filter((path) => /^word\/(graphs|drawings)\//.test(path)).toSorted()).to.deep.equal([
+            "word/drawings/drawing1.xml",
+            "word/drawings/drawing2.xml",
+            "word/graphs/_rels/graph1.xml.rels",
+            "word/graphs/_rels/graph2.xml.rels",
+            "word/graphs/graph1.xml",
+            "word/graphs/graph2.xml",
+        ]);
+        expect(textOf(files, "word/graphs/_rels/graph2.xml.rels")).to.contain('Target="../drawings/drawing2.xml"');
     });
 
     it("should leave the files of a document without a chart in more than one place as they are", () => {
