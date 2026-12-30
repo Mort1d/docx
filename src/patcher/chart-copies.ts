@@ -1,5 +1,5 @@
 /**
- * Copies of the charts that a patched document has more than once, such as in each copy of a row that a patch repeats.
+ * Copies of the charts that a document has more than once, such as in each copy of a row that a patch repeats.
  *
  * @module
  */
