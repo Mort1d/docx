@@ -22,6 +22,7 @@ import { type XmlElement as Element, stringifyElement } from "@util/xml";
 import { type ZipFileData, zipFiles } from "@util/zip";
 
 import { bookmarkIdsAvoiding, findBookmarkIds } from "./bookmark-ids";
+import { copyRepeatedCharts } from "./chart-copies";
 import { copyComments } from "./comment-copies";
 import { commentIdsAfter } from "./comments";
 import { appendContentType, appendContentTypeOverride } from "./content-types-manager";
@@ -402,6 +403,13 @@ export const openPackage = (
         // they are written, such as a chart's workbook
         const addedParts = xmlifyPackageParts(file, undefined);
         writeContentTypes();
+        copyRepeatedCharts({
+            parts,
+            binaryParts,
+            addedParts: new Map(addedParts.map(({ path, data }) => [path, data])),
+            contentTypes: readPart(parts, binaryParts, "[Content_Types].xml"),
+            takePath: (folder, name, extension) => packageParts.takePath(folder, name, extension),
+        });
 
         return zipFiles([
             ...[...parts].map(([path, part]) => [path, contentOf(path, part)] as const),
