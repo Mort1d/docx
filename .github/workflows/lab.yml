@@ -1,0 +1,50 @@
+name: lab
+on:
+  push:
+    branches: ['lab/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --force
+      - run: npx vitest run --coverage > test.log 2>&1
+      - if: always()
+        run: |
+          sed -i 's/\x1b\[[0-9;]*m//g' test.log
+          grep -E "^ +(Test Files|Tests) |^All files|^ERROR|^ +× " test.log
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        command: ['npm run lint && npm run prettier && npm run cspell', 'npm run build && npm run check-api']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --force
+      - run: rm lab-repro.ts
+      - run: ${{ matrix.command }}
+  document:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --force
+      - run: npm install --no-save --no-audit --no-fund @xarsh/ooxml-validator@0.3.0
+      - run: |
+          echo '{"extends":"./tsconfig.json","compilerOptions":{"paths":{"@util/*":["./src/util/*"],"@export/*":["./src/export/*"],"@file/*":["./src/file/*"],"docx":["./src/index.ts"],"docx/*":["./src/*/index.ts"]}}}' > lab-tsconfig.json
+          npx tsx --tsconfig lab-tsconfig.json lab-repro.ts
+          for version in Office2016 Microsoft365; do npx ooxml-validator output.docx --officeVersion $version; done
